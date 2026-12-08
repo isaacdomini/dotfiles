@@ -1,94 +1,101 @@
-alias c='clear'
-# if user is not root, pass all commands via sudo #
-if [ $UID -ne 0 ]; then
-    alias reboot='sudo reboot'
-fi
+# Shared aliases (bash/zsh). OS-specific bits are gated on uname.
+_os="$(uname -s)"
 
-## Colorize the ls output ##
-alias ls='ls --color=auto'
- 
-## Use a long listing format ##
+alias c='clear'
+
+## ls: BSD (macOS) uses -G, GNU uses --color
+if [[ "$_os" == "Darwin" ]]; then
+  alias ls='ls -G'
+  alias l.='ls -d .* -G'
+else
+  alias ls='ls --color=auto'
+  alias l.='ls -d .* --color=auto'
+fi
 alias ll='ls -l'
 alias la='ls -la'
 
-## get rid of command not found ##
+## navigation
 alias cd..='cd ..'
- 
-## a quick way to get out of current directory ##
 alias ..='cd ..'
-alias ...='cd ../../../'
-alias ....='cd ../../../../'
-alias .....='cd ../../../../'
-alias .4='cd ../../../../'
-alias .5='cd ../../../../..'
+alias ...='cd ../..'
+alias ....='cd ../../..'
+alias .....='cd ../../../..'
 
-## Colorize the grep command output for ease of use (good for log files)##
+## colour
 alias grep='grep --color=auto'
-alias egrep='egrep --color=auto'
-alias fgrep='fgrep --color=auto'
+alias egrep='grep -E --color=auto'
+alias fgrep='grep -F --color=auto'
+command -v colordiff >/dev/null 2>&1 && alias diff='colordiff'
 
 alias bc='bc -l'
-
 alias mkdir='mkdir -pv'
-
-alias diff='colordiff'
-
-alias mount='mount |column -t'
-
-# handy short cuts #
 alias h='history'
 alias j='jobs -l'
 
+## editors
 alias vi=vim
-alias svi='sudo vi'
+alias svi='sudo vim'
 alias vis='vim "+set si"'
 alias edit='vim'
 
-# Stop after sending count ECHO_REQUEST packets #
+## network
 alias ping='ping -c 5'
-# Do not wait interval 1 second, go fast #
-alias fastping='ping -c 100 -s.2'
-
-alias ports='netstat -tulanp'
-
-## shortcut  for iptables and pass it via sudo#
-alias ipt='sudo /sbin/iptables'
- 
-# display all rules #
-alias iptlist='sudo /sbin/iptables -L -n -v --line-numbers'
-alias iptlistin='sudo /sbin/iptables -L INPUT -n -v --line-numbers'
-alias iptlistout='sudo /sbin/iptables -L OUTPUT -n -v --line-numbers'
-alias iptlistfw='sudo /sbin/iptables -L FORWARD -n -v --line-numbers'
-alias firewall=iptlist
-
-# get web server headers #
 alias header='curl -I'
- 
-# find out if remote server supports gzip / mod_deflate or not #
 alias headerc='curl -I --compress'
+if [[ "$_os" == "Darwin" ]]; then
+  alias ports='lsof -iTCP -sTCP:LISTEN -n -P'
+  alias flushdns='sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder'
+  alias localip='ipconfig getifaddr en0'
+else
+  alias ports='netstat -tulanp'
+fi
 
-# do not delete / or prompt if deleting more than 3 files at a time #
-alias rm='rm -I --preserve-root'
- 
-# confirmation #
+## safety nets
 alias mv='mv -i'
 alias cp='cp -i'
 alias ln='ln -i'
- 
-# Parenting changing perms on / #
-alias chown='chown --preserve-root'
-alias chmod='chmod --preserve-root'
-alias chgrp='chgrp --preserve-root'
+if [[ "$_os" != "Darwin" ]]; then
+  # GNU-only flags (BSD rm/chown/chmod don't support them)
+  alias rm='rm -I --preserve-root'
+  alias chown='chown --preserve-root'
+  alias chmod='chmod --preserve-root'
+  alias chgrp='chgrp --preserve-root'
+  alias mount='mount | column -t'
+fi
 
-# install with apt-get
-alias apt-get="sudo apt-get"
-alias updatey="sudo apt-get --yes"
- 
-# update on one command
-alias update='sudo apt-get update && sudo apt-get upgrade' 
+## package management
+if [[ "$_os" == "Darwin" ]]; then
+  alias update='brew update && brew upgrade && brew cleanup'
+  alias bbd='brew bundle --file="$DOTFILES/mac/Brewfile"'
+  alias showhidden='defaults write com.apple.finder AppleShowAllFiles -bool true && killall Finder'
+  alias hidehidden='defaults write com.apple.finder AppleShowAllFiles -bool false && killall Finder'
+elif command -v apt-get >/dev/null 2>&1; then
+  alias update='sudo apt-get update && sudo apt-get upgrade'
+elif command -v pacman >/dev/null 2>&1; then
+  alias update='sudo pacman -Syu'
+fi
 
-## Show hidden files ##
-alias l.='ls -d .* --color=auto'
+## linux firewall helpers
+if [[ "$_os" == "Linux" ]]; then
+  alias ipt='sudo /sbin/iptables'
+  alias iptlist='sudo /sbin/iptables -L -n -v --line-numbers'
+  alias iptlistin='sudo /sbin/iptables -L INPUT -n -v --line-numbers'
+  alias iptlistout='sudo /sbin/iptables -L OUTPUT -n -v --line-numbers'
+  alias iptlistfw='sudo /sbin/iptables -L FORWARD -n -v --line-numbers'
+  alias firewall=iptlist
+  [[ $UID -ne 0 ]] && alias reboot='sudo reboot'
+fi
+
+## git
+alias gs='git status -sb'
+alias gl='git log --oneline --graph --decorate -20'
+
+## sudo the last command
 alias fuck='sudo $(fc -ln -1)'
-alias shit='sudo $(fc -ln -1)'
-alias fucj='sudo $(fc -ln -1)'
+alias shit='fuck'
+
+## Claude Code
+alias cc='claude'
+alias ccc='claude --continue'
+
+unset _os

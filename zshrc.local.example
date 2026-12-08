@@ -1,0 +1,7 @@
+# Copy to ~/.zshrc.local (untracked). Examples of machine-specific config.
+
+# Private package registry credentials from the macOS keychain
+# export GEM_SECRET=$(security find-generic-password -a <account> -s <service> -w)
+
+# Quick rsync upload helper
+# upload() { rsync -Pvz "$1" user@host.example.com:/path/to/dest; }

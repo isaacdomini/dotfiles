@@ -1,0 +1,16 @@
+# Shared git settings. Included from ~/.gitconfig by setup (identity stays machine-local).
+[init]
+	defaultBranch = main
+[pull]
+	rebase = true
+[push]
+	autoSetupRemote = true
+[fetch]
+	prune = true
+[rebase]
+	autoStash = true
+[alias]
+	st = status -sb
+	lg = log --oneline --graph --decorate -20
+	co = checkout
+	sw = switch
