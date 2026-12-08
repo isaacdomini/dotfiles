@@ -1,118 +1,92 @@
-#!/bin/:bash
+#!/usr/bin/env bash
+# Bootstrap a new machine:
+#   git clone https://github.com/isaacdomini/dotfiles.git ~/dotfiles && bash ~/dotfiles/setup.sh
+# Re-runnable. Set GIT_EMAIL / GIT_NAME to override the defaults below.
+set -euo pipefail
 
-curros="unknownos"
+DOTFILES="${DOTFILES:-$HOME/dotfiles}"
+GIT_NAME="${GIT_NAME:-Isaac Domini}"
+GIT_EMAIL="${GIT_EMAIL:-7013557+isaacdomini@users.noreply.github.com}"
+SSH_KEY="$HOME/.ssh/id_ed25519_github"
 
-unsupported_os()
-{
-  printf "Detected $curros"
-  printf "\n\n\nUnsupported OS, exiting with code 2"
-  exit 2
-}
+die() { printf '\n%s\n' "$*" >&2; exit 2; }
 
-ostype=$OSTYPE
-if [[ "$ostype" == "linux-gnu" ]]; then
-  if type "apt-get" &> /dev/null; then
-    curros="ubuntu"
-  elif type "pacman" &> /dev/null; then
-    curros="arch" 
-  elif type "yum" &> /dev/null; then
-    curros="fedora"
-    unsupported_os
-  else
-    curros="linux-gnu"
-    unsupported_os 
-  fi
-elif [[ "$ostype" == "darwin"* ]]; then
-  curros="mac"
-elif [[ "$ostype" == "cygwin" ]]; then
-  curros="cygwin"
-  unsupported_os
-elif [[ "$ostype" == "msys" ]]; then
-  # Lightweight shell and GNU utilities compiled for Windows (part of MinGW)
-  curros="msys"
-  unsupported_os
-elif [[ "$ostype" == "win32" ]]; then
-  # I'm not sure this can happen.
-  curros="windows"
-  unsupported_os
-elif [[ "$ostype" == "freebsd"* ]]; then
-  # Freebsd
-  curros="freebsd"
-  unsupported_os
-else
-  # Unknown.
-  unsupported_os
-fi
+case "$(uname -s)" in
+  Darwin) os=mac ;;
+  Linux)
+    if   command -v apt-get >/dev/null; then os=ubuntu
+    elif command -v pacman  >/dev/null; then os=arch
+    else die "Unsupported Linux distro (need apt-get or pacman)"; fi ;;
+  *) die "Unsupported OS: $(uname -s)" ;;
+esac
+echo "Detected: $os"
 
-if [[ "$curros" == "ubuntu" ]]; then
-  printf "\n\n...Installing git and openssh...\n\n"
-  sudo apt-get install git -y
-  sudo apt-get install openssh -y
-  sudo apt-get install openssh-server -y
-elif [[ "$curros" == "arch" ]]; then
-  printf "\n\n...Installing git and openssh...\n\n"
-  sudo pacman -S git
-  sudo pacman -S openssh
-  sudo pacman -S openssh-server
-elif [[ "$curros" == "mac" ]]; then
-  printf "\n\n...Installing xcode tools...\n\n"
-  xcode-select --install
-  ruby -e "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/master/install)"
-
-  #sudo systemsetup -setremotelogin on
-  #sudo dseditgroup -o create -q com.apple.access_ssh
-  #sudo dseditgroup -o edit -a admin -t group com.apple.access_ssh  
-else
-  unsupported_os
-  exit 3
-fi
- 
-
-echo "\n...Generate SSH key...\n"
-ssh-keygen -f ~/.ssh/id_ed25519_github -t ed25519 -C "7013557+isaacdomini@users.noreply.github.com"
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/id_ed25519_github
-
-touch ~/.ssh/config
-text="Host *\n  
-  AddKeysToAgent yes\n
-  UseKeychain yes\n
-  IdentityFile ~/.ssh/id_ed25519_github"
-
-echo -e $text > ~/.ssh/config
-  
-brew install gh
-gh auth login
-
-echo "Cloning dotfiles"
-git clone git@github.com:isaacdomini/dotfiles.git
-
-brew install romkatv/powerlevel10k/powerlevel10k
-echo "source $(brew --prefix)/opt/powerlevel10k/powerlevel10k.zsh-theme" >>~/.zshrc
-
-echo "source ~/dotfiles/defaults" >> ~/.zshrc
-
-git config --global user.name "Isaac Domini"
-git config --global user.email "7013557+isaacdomini@users.noreply.github.com"
-git config --global commit.gpgsign true
-
-
-if [[ "$(basename ${PWD})" != "dotfiles" ]]; then
-  if [[ -d dotfiles ]]; then
-    echo "Found dotfiles directory. Running full setup and self destructing"
-    rm -f $0
-
-    read -n1 -p "Run full setup? [y,n]" doit 
-    case $doit in  
-      y|Y) bash dotfiles/$curros/fullsetup.sh ;; 
-      n|N) exit 0 ;; 
-      *) exit 0 ;; 
-    esac
+# --- fetch dotfiles if not already present (public repo -> https, no auth needed)
+if [[ ! -d "$DOTFILES/.git" ]]; then
+  if [[ "$os" == mac ]] && ! xcode-select -p >/dev/null 2>&1; then
+    echo "Installing Xcode command line tools (a dialog will appear; re-run this script when it finishes)..."
+    xcode-select --install || true
     exit 0
   fi
-  echo "Repository not cloned. Exiting with error code 2"
-  exit 2
+  git clone https://github.com/isaacdomini/dotfiles.git "$DOTFILES"
 fi
 
-echo "Currently in dotfiles, will not self destruct!. Exiting..."
-exit 0 
+# --- base tooling
+case "$os" in
+  ubuntu) sudo apt-get update && sudo apt-get install -y git openssh-client openssh-server curl ;;
+  arch)   sudo pacman -S --needed --noconfirm git openssh curl ;;
+  mac)
+    if ! xcode-select -p >/dev/null 2>&1; then
+      xcode-select --install || true
+      echo "Re-run this script once the command line tools finish installing."
+      exit 0
+    fi ;;
+esac
+
+# --- SSH key (skipped if present)
+mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+if [[ ! -f "$SSH_KEY" ]]; then
+  ssh-keygen -t ed25519 -C "$GIT_EMAIL" -f "$SSH_KEY"
+fi
+if ! grep -qs "$SSH_KEY" "$HOME/.ssh/config" 2>/dev/null; then
+  {
+    echo "Host github.com"
+    echo "  AddKeysToAgent yes"
+    [[ "$os" == mac ]] && echo "  UseKeychain yes"
+    echo "  IdentityFile $SSH_KEY"
+    echo
+  } >> "$HOME/.ssh/config"
+  chmod 600 "$HOME/.ssh/config"
+fi
+eval "$(ssh-agent -s)" >/dev/null
+if [[ "$os" == mac ]]; then ssh-add --apple-use-keychain "$SSH_KEY" 2>/dev/null || ssh-add "$SSH_KEY"
+else ssh-add "$SSH_KEY"; fi
+
+# --- git identity
+git config --global user.name  "$GIT_NAME"
+git config --global user.email "$GIT_EMAIL"
+git config --global init.defaultBranch main
+git config --global pull.rebase true
+# Only force signing once a signing key exists, otherwise every commit fails.
+if gpg --list-secret-keys --keyid-format=long 2>/dev/null | grep -q '^sec'; then
+  git config --global commit.gpgsign true
+else
+  echo "NOTE: no GPG secret key found; commit signing NOT enabled. Create one, then run:"
+  echo "      git config --global user.signingkey <KEYID> && git config --global commit.gpgsign true"
+fi
+
+# --- OS-specific full setup (optional)
+if [[ -t 0 ]]; then
+  read -r -n1 -p "Run full $os setup? [y/N] " doit; echo
+else
+  doit=n
+fi
+case "$doit" in
+  y|Y) bash "$DOTFILES/$os/fullsetup.sh" ;;
+  *)   echo "Skipped. Run later: bash $DOTFILES/$os/fullsetup.sh" ;;
+esac
+
+# --- GitHub CLI login (after full setup so gh is installed on mac)
+if command -v gh >/dev/null && ! gh auth status >/dev/null 2>&1; then
+  gh auth login
+fi
